@@ -87,11 +87,11 @@ function wizard(a){
  const l=document.createElement('label');l.textContent=label
  const x=document.createElement(k==='zone'?'select':['location','hours','services','pricing','faq','rules','emergency','transfer','notes','followup'].includes(k)?'textarea':'input')
  if(k==='zone')for(const zone of [...new Set([v.zone,...Intl.supportedValuesOf('timeZone')])])x.add(new Option(zone.replaceAll('_',' '),zone))
- else x.type=({phone:'tel',destination:'tel',email:'email',duration:'number'})[k]||'text'
+ else if(x.tagName==='INPUT')x.type=({phone:'tel',destination:'tel',email:'email',duration:'number'})[k]||'text'
  if(k==='duration'){x.min=5;x.max=480}
  if(k==='area'){x.pattern='[2-9][0-9]{2}';x.inputMode='numeric';x.placeholder='972'}
  if(k==='destination')x.pattern='[+]1[2-9][0-9]{9}'
- x.name=k;x.required=!['destination','notes'].includes(k);x.maxLength=1500;x.value=v[k]||''
+ x.name=k;x.required=!['destination','notes'].includes(k);if(k!=='zone')x.maxLength=1500;x.value=v[k]||''
  x.oninput=()=>v[k]=x.value;l.append(x);f.append(l)
  }
  button(f,i?'Back':'Exit',()=>i?(i--,render()):load(),'quiet')
