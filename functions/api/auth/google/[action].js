@@ -1,3 +1,4 @@
+import {onRequest as frontCallback} from '../../../../desk-code/service.mjs'
 // /start is transient. /pilot separately opts the owner into an isolated calendar.
 const site = 'https://foldwell.pages.dev'
 const base = '/api/auth/google/'
@@ -24,6 +25,7 @@ function redirect(location,value=''){
 }
 export async function onRequest({request,env}){
  const u=new URL(request.url),action=u.pathname.slice(base.length)
+ if(action==='callback'&&u.searchParams.get('state')?.startsWith('front_'))return frontCallback({request,env})
  if(u.origin!==site||!['start','callback','result','pilot','desk','retell'].includes(action))return response('Not found',404)
  const id=env.GOOGLE_CLIENT_ID?.trim(),secret=env.GOOGLE_CLIENT_SECRET?.trim()
  if(!id?.endsWith('.apps.googleusercontent.com')||!secret)return page('Setup pending','The calendar connection is waiting for production credentials. No calendar has been connected.', '',503)

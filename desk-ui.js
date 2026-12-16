@@ -1,0 +1,99 @@
+const app=document.querySelector('#app'),notice=document.querySelector('#notice'),nav=document.querySelector('#nav')
+const base='/api/front/'
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const money=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(x)
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0)
+let data
+function button(where,title,action,style=''){
+ const b=document.createElement('button')
+ b.type='button';b.textContent=title;b.className=style
+ b.onclick=async()=>{b.disabled=true;notice.textContent='';try{await action()}catch(err){notice.textContent=err.message}finally{b.disabled=false}}
+ where.append(b)
+}
+async function send(action,body){
+ const res=await fetch(base+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!res.ok)throw Error((await res.json()).error)
+ await load()
+}
+function detail(title,body){return '<details><summary>'+esc(title)+'</summary><pre>'+esc(body)+'</pre></details>'}
+async function load(){
+ notice.textContent='';const r=await fetch(base+'me',{cache:'no-store'})
+ if(r.status===401){
+ data=null
+ nav.textContent='Front Desk'
+ app.innerHTML='<small>Client access</small><h1>Your front desk,<br>in one place.</h1><p>Set your greeting, share your business hours and review how your receptionist will handle calls.</p><section class="panel blue"><h2>Let’s get started.</h2><p>Use the Google account matching your checkout email. Signing in doesn’t give us calendar access. You can connect a separate appointments calendar later.</p><a class="btn" href="'+base+'login">Sign in with Google ↗</a></section><p>Use Gmail or Google Workspace. Paid with another email? Contact Foldwell for help. Never send passwords or card details.</p>'
+ return
+ }
+ if(!r.ok)throw Error('Portal unavailable. Contact Foldwell for setup help.')
+ data=await r.json()
+ nav.replaceChildren();button(nav,'Sign out',()=>send('logout',{}),'quiet')
+ const {admin,accounts,paused,tasks,live}=data
+ app.innerHTML='<small>'+(admin?'Owner workspace':'Client workspace')+'</small><h1>'+(admin?'Operations':'Your front desk')+'</h1>'+(paused?'<p>Setup is paused.</p>':'')
+ if(admin){
+ const mrr=sum(accounts,a=>a.status==='active'?a.monthly:0)
+ app.innerHTML+='<section class="panel blue"><small>'+(live?'Live billing feed configured':'Billing feed in test mode')+' · Delivery and spending locked</small><strong>'+money(mrr)+' active MRR · '+money(sum(accounts,a=>a.paid/100))+' invoices captured</strong><p>Up to 100 recent subscriptions. Gross paid amounts include tax. Excludes refunds and processing fees.</p></section>'
+ const list=document.createElement('details')
+ list.innerHTML='<summary>Review queue and held messages ('+tasks.length+')</summary>'+tasks.map(x=>detail(x.kind+' · '+x.sub.slice(-6)+' · '+new Date(x.due*1000).toLocaleString(),x.draft?.body||'Review the account below.')).join('')
+ app.append(list)
+ button(app,paused?'Resume setup':'Pause setup',()=>send('pause',{pause:!paused}))
+ }
+ if(!accounts.length)app.insertAdjacentHTML('beforeend','<p>'+(admin?'No subscriptions recorded yet.':'No eligible Front Desk subscription is linked to this sign-in. Check your checkout email or contact Foldwell.')+'</p>')
+ for(const a of accounts)card(a)
+}
+function card(a){
+ const el=document.createElement('section');el.className='panel';app.append(el)
+ const {admin,paused}=data,{sub,version,profile,stage,activity}=a
+ const action=(name,extra={})=>send(name,{sub,version,...extra})
+ el.innerHTML='<small>'+esc(a.plan)+' · '+esc(a.status)+' · '+esc(sub.slice(-6))+'</small><h2>'+esc(profile?.business||'Front Desk')+'</h2><p>'+esc(a.hold?'On hold':stage)+' · '+esc(a.phone||'No number assigned')+'</p>'
+ if(admin){
+ const cost=a.minutes*.12+2
+ el.innerHTML+='<p>'+money(a.monthly)+'/mo · '+money(cost)+' modelled full voice usage · '+money(a.monthly-cost)+' before fees, labor and other services.</p>'
+ if(profile)el.innerHTML+=detail('Draft checks',Object.entries(a.checks).map(([k,v])=>k+' — '+(v?'Pass':'Review')).join('\n'))+detail('Voice draft',a.config.prompt)+detail('Chat draft',JSON.stringify(a.config.chat,null,2))
+ for(const decision of [a.hold?'Resume':'Hold',...profile?['Request edits']:[],...stage==='Owner review'&&!a.hold&&!paused&&a.status==='active'?['Approve draft']:[]])button(el,decision,()=>action('review',{decision}),'quiet')
+ }else if(a.enabled){
+ if(!paused&&a.status==='active'&&['Awaiting setup','Changes requested','Checks failed'].includes(stage))button(el,profile?'Revise details':'Set up your receptionist →',()=>wizard(a),'primary')
+ if(stage==='Customer review'&&!paused&&a.status==='active')button(el,'Confirm details for testing',()=>action('confirm'))
+ if(a.calendar)button(el,'Disconnect calendar',()=>action('disconnect'),'quiet')
+ else if(profile&&a.plan!=='Starter'&&!paused&&a.status==='active')el.insertAdjacentHTML('beforeend','<p>Google will create a dedicated appointments calendar. Other calendars won’t block time here. Scheduling requires separate testing.</p><a href="'+base+'connect?sub='+encodeURIComponent(sub)+'">Connect calendar ↗</a>')
+ }
+ if(profile)el.insertAdjacentHTML('beforeend',detail('Business details',Object.entries(profile).map(([k,v])=>k+' — '+v).join('\n')))
+ const calls=activity.filter(x=>x.kind==='call')
+ el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+calls.length+' calls · '+Math.ceil(sum(calls,x=>x.seconds)/60)+' minutes · '+activity.filter(x=>x.kind==='appointment').length+' appointments'+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
+ if(activity.length){
+ const filter=document.createElement('input');filter.placeholder='Search calls, callbacks and appointments';el.append(filter)
+ const list=document.createElement('div');el.append(list)
+ filter.oninput=()=>{list.innerHTML=activity.filter(x=>JSON.stringify(x.data).toLowerCase().includes(filter.value.toLowerCase())).map(x=>detail(x.kind+' · '+new Date(x.at*1000).toLocaleString(),JSON.stringify(x.data,null,2))).join('')}
+ filter.oninput()
+ }else el.insertAdjacentHTML('beforeend','<p>No activity imported.</p>')
+}
+function wizard(a){
+ const v={zone:'America/Chicago',name:'Avery',voice:'Tamsin',duration:'30',...a.profile}
+ let i=0
+ function render(){
+ const [title,fields]=data.steps[i]
+ app.innerHTML='<form><small>Front Desk / Step '+(i+1)+' of 4</small><progress value="'+(i+1)+'" max="4"></progress><h2>'+esc(title)+'</h2><p>Use public business details only. Leave out passwords and customer records. Changes are saved on final submission.</p></form>'
+ const f=app.querySelector('form')
+ for(const [k,label] of Object.entries(fields)){
+ const l=document.createElement('label');l.textContent=label
+ const x=document.createElement(k==='zone'?'select':['location','hours','services','pricing','faq','rules','emergency','transfer','notes','followup'].includes(k)?'textarea':'input')
+ if(k==='zone')for(const zone of [...new Set([v.zone,...Intl.supportedValuesOf('timeZone')])])x.add(new Option(zone.replaceAll('_',' '),zone))
+ else x.type=({phone:'tel',destination:'tel',email:'email',duration:'number'})[k]||'text'
+ if(k==='duration'){x.min=5;x.max=480}
+ if(k==='area'){x.pattern='[2-9][0-9]{2}';x.inputMode='numeric';x.placeholder='972'}
+ if(k==='destination')x.pattern='[+]1[2-9][0-9]{9}'
+ x.name=k;x.required=!['destination','notes'].includes(k);x.maxLength=1500;x.value=v[k]||''
+ x.oninput=()=>v[k]=x.value;l.append(x);f.append(l)
+ }
+ button(f,i?'Back':'Exit',()=>i?(i--,render()):load(),'quiet')
+ const next=document.createElement('button');next.textContent=i===3?'Submit for review →':'Continue →';next.className='primary';f.append(next)
+ f.onsubmit=async event=>{
+ event.preventDefault();Object.assign(v,Object.fromEntries(new FormData(f)))
+ if(i<3){i++;render();return}
+ next.disabled=true
+ try{await send('submit',{sub:a.sub,version:a.version,profile:v})}catch(err){notice.textContent=err.message;next.disabled=false}
+ }
+ window.scrollTo(0,0)
+ }
+ render()
+}
+load().catch(err=>app.textContent=err.message)
