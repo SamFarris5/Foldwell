@@ -1,0 +1,47 @@
+# Foldwell • Front Desk handoff • December 16, 2026
+
+## Release status
+
+Review branch only. Production at the time of review was 8f2f5ff. Keep the active website, Avery demo and pilot appointments intact. Do not merge until the owner approves the specific release, the isolated sandbox passes and production rollback is ready.
+
+Open https://front-desk-review.foldwell.pages.dev/frontdesk for a reset-on-refresh fictional demo. Preview hosts use a client-only adapter. No customer records are present. The demonstration account switch is never available on the production origin. Nothing on this page proves a successful real purchase or live call.
+
+## Design and decisions
+
+- The website promotion remains $199 through December 31 Central, then $499. Care $49 per month. Front Desk Starter $299 setup plus $199 monthly for 250 minutes. Managed $499 plus $399 for 750 minutes. Growth $999 plus $899 for 750 minutes plus web and ads services. Local Ads $299 plus $499, client-funded media. Pilot scope and dates still require agreement.
+- desk-code/core.mjs contains the approved Stripe catalog, five checks on payment context plus exact line items in the service, onboarding schema, deterministic phone and chat drafts, static checks, crypto and message templates. No OpenAI account or API spend is needed to assemble a draft. Chat selects public fields only. Manually review free text before any publication.
+- functions/api/front/[action].js routes to desk-code/service.mjs. The Google pilot handler gains an import and one early return for a front_ OAuth state. All other pilot logic is unchanged. Setup lives at /frontdesk, with no new purchase links or homepage invitation. Keep sign-in separate from calendar consent. Google account email must be verified and match payment, with Gmail or Workspace authority. Review domain reassignment and recovery before launch. Owner access is limited to the verified Foldwell mailbox.
+- Production requires CALENDAR_DB, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Use isolated D1 and OAuth credentials for staging. Tables prefixed fw_ are created lazily. Prefer a dedicated database before accepting client data. Set a separate high-entropy FRONT_KEY before first enrollment and plan migration before any rotation. Without it the Google secret is used for key derivation. AES-GCM protects submitted profiles and calendar refresh tokens with tenant context. Auth sessions are hashed and expire after one hour. Disconnect forgets local access and does not delete the calendar or revoke Google grants.
+- Stripe route /api/front/stripe needs FRONT_STRIPE_SECRET (signing secret) and FRONT_STRIPE_READ (restricted read access to checkout line items, subscriptions, invoices and price information). No keys in source. Default to sandbox. FRONT_TEST_PLANS is a JSON object matching the plans structure keyed by sandbox payment link. Only FRONT_LIVE=yes enables the live catalog. Separate environments and databases. Never mix test and live data.
+- Handle checkout.session.completed and checkout.session.async_payment_succeeded, invoice.paid, invoice.payment_failed, invoice.payment_action_required and customer.subscription updated, paused, resumed and deleted events. Raw body HMAC, a five-minute clock window, exact items and fetched current paid subscription are required. Webhook retries rely on Stripe redelivery on non-2xx. Reconcile missed or out-of-order events, partial refunds, disputes, expiry and price changes before enabling service. Recheck fresh entitlement immediately before any paid action. No paid operator exists on the server.
+- D1 tracks setup, held welcome and reminder jobs at 24 and 72 hours, purchase and review notices, access holds and draft approvals. Owner dashboard totals use at most the latest 100 subscriptions and gross captured invoices. Costs are rough voice scenarios. No live call feed, actual P&L, payout reconciliation, call recording, or email sending. Pause stops new submissions and approval, not existing third-party calls. Never treat it as a carrier kill switch.
+- desk-code/calendar.mjs implements token refresh, dedicated calendar availability, insert, move and cancel with readback. It is unconnected to Retell. Supply a verified caller, server-generated allowed UTC slots and a real tenant lock before use. Add time zone, holiday and business-hour rules, external busy time, recovery from ambiguous writes and revocation. Do not point customers at pilot_schedule.
+- desk-code/provider.mjs builds Retell requests for an injected transport. Only the offline harness orchestrates them. Publication, tests, transfers and numbers are simulations. No real credentials, deployed trigger or budget enforcement. Never expose it as an HTTP handler. Confirm Tamsin ID, retention policy, verified callbacks, caller consent and customer-specific tool destinations. Keep automatic approval off. Add durable claims per stage, retry only safe operations with backoff, reconcile ambiguous provider writes and impose per-tenant and global spend caps.
+- Draft QA is string and routing validation only. Require real voice tests, calendar conflict tests, transfer failure, voicemail, transcript authorization, emergency escalation, owner acceptance and customer sign-off. No autonomous email, external communication, number purchase, paid testing, trials, ads or other spend without explicit permission.
+- Future Chad tasks should live in a private queue with tenant, purpose, allowed actions, maximum expense, approval, attempts and result. Default to read-only drafts with zero budget. No background agent has been deployed. Keep prospect records and suppression history out of the public repo.
+
+## Evidence and next release
+
+Run node checks/journey.mjs and node checks/calendar.mjs on Node 24. These use SQLite, generated signatures and mocked network calls. Both passed locally, including tenant isolation, replay, unauthorized approval, failed payment, recovery, cancellation, booking conflict, stale revisions and delivery gating. Local pilot tests cover landing and wrong-state redirect only. The fictional browser path was tested on Cloudflare at 390 × 844 through owner and client confirmation, stopping before provider testing. No real Google, Stripe sandbox, production D1, voice appointment or delivery test in this session.
+
+1. Create an isolated non-production backend origin with its own OAuth callback, D1, credentials and Stripe sandbox. Preview hosts currently reject backend requests by design. Test full signed payment, repeated/out-of-order events, revocation, subscriber changes, user identities and rollback. Review logs for sensitive values. Add request-size streaming limits and edge protection.
+2. Add scheduled queue processing, deduplication, stale-job checks, provider reconciliation, fail-closed spending controls and a private owner event feed. Store an encrypted verified delivery address only after the privacy and retention review. Prove reminder suppression, failure alerts and approval boundaries with a mock mailbox.
+3. Verify customer call actions and ingestion, test one fully authorized pilot, then seek production approval. For rollback revert only the reviewed changes, disable new webhook delivery and preserve D1 records. No destructive schema changes.
+
+## Unit economics • estimates in USD
+
+Avery showed $0.105/min in Retell. Allow a further $0.015/min for US Twilio telephony if separate, plus $2/month per local number. At full included usage this is $32 Starter and $92 Managed or Growth. Check the actual invoice for bundled components. Example US domestic card + Billing + applicable no-code Tax assumption of 2.9% + $0.30, 0.7% and 0.5% gives about $8.46, $16.66 and $37.16 on the three recurring prices before tax. Monthly remainder is approximately $158.54, $290.34 and $769.84 before labor, support, other services, recording, analysis, transfers, SMS, overages, refunds and other overhead. Apply actual account rates to setup charges too. These are not net profits.
+
+Chat starts at $0.002 per AI message. 1,000 replies start at $2 before tools or model upgrades. Test a $49 monthly add-on with a 1,000-reply cap and stop at cap, subject to approval. No pricing changed. Cloudflare free allowances include 100,000 Workers requests/day and D1 5 million rows read and 100,000 written daily. Google Calendar standard tier has usage limits. Confirm actual quotas, alerts, email provider pricing and retention before scale. No paid API activation in this build.
+
+Sources
+- https://www.retellai.com/pricing
+- https://www.retellai.com/
+- https://docs.retellai.com/api-references/create-phone-number
+- https://docs.stripe.com/webhooks
+- https://stripe.com/pricing
+- https://stripe.com/billing/pricing
+- https://stripe.com/tax/pricing
+- https://developers.cloudflare.com/d1/platform/pricing/
+- https://developers.cloudflare.com/workers/platform/pricing/
+- https://developers.google.com/workspace/calendar/api/guides/quota
