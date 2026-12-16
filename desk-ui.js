@@ -13,6 +13,7 @@ if(sandbox){
 const base='/api/front/'
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const money=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(x)
+const count=(n,label)=>n+' '+label+(n===1?'':'s')
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0)
 let data
 function button(where,title,action,style=''){
@@ -85,10 +86,10 @@ function card(a){
  if(sandbox&&stage==='Owner review')el.insertAdjacentHTML('beforeend','<p>Draft generated and checks passed. The test stops here. No receptionist or phone number was purchased.</p>')
  if(profile)el.insertAdjacentHTML('beforeend',detail('Business details',Object.entries(profile).map(([k,v])=>k+' — '+v).join('\n')))
  const calls=activity.filter(x=>x.kind==='call')
- el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+calls.length+' calls · '+Math.ceil(sum(calls,x=>x.seconds)/60)+' minutes · '+activity.filter(x=>x.kind==='appointment').length+' appointments'+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
+ el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+count(calls.length,'call')+' · '+count(Math.ceil(sum(calls,x=>x.seconds)/60),'minute')+' · '+count(activity.filter(x=>x.kind==='appointment').length,'appointment')+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
  if(preview&&!sandbox&&!activity.length)button(el,'Show fictional call history',()=>send('examples',{}),'quiet')
  if(activity.length){
- el.insertAdjacentHTML('beforeend','<p>'+calls.filter(x=>x.data.callback).length+' callback requests · '+calls.filter(x=>x.data.missed).length+' missed calls</p>')
+ el.insertAdjacentHTML('beforeend','<p>'+count(calls.filter(x=>x.data.callback).length,'callback request')+' · '+count(calls.filter(x=>x.data.missed).length,'missed call')+'</p>')
  let mode='all'
  const controls=document.createElement('div')
  el.append(controls)
