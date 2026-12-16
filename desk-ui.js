@@ -1,8 +1,12 @@
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),nav=document.querySelector('#nav')
 const preview=location.hostname.endsWith('.foldwell.pages.dev')
-const demo=preview?await import('./desk-preview.js'):null
+const sandbox=preview&&location.pathname==='/sandbox'
+const demo=sandbox?await import('./sandbox-ui.js'):preview?await import('./desk-preview.js'):null
 const request=preview?demo.simulate:fetch.bind(window)
-if(preview){
+if(sandbox){
+ document.querySelector('footer').textContent='Test environment only. No live service or delivery.'
+ document.querySelector('header').insertAdjacentHTML('afterend','<section class="panel blue"><b>Stripe sandbox</b> · Fictional details only. We store test status and a draft fingerprint, not your answers.</section>')
+}else if(preview){
  document.querySelector('footer').textContent='Fictional preview. Refresh to reset. No sign-in, payments, calls or email.'
  document.querySelector('header').insertAdjacentHTML('afterend','<section class="panel blue"><b>Interactive preview</b> · Fictional data only. Nothing is saved or sent.</section>')
 }
@@ -25,6 +29,7 @@ async function send(action,body){
 function detail(title,body){return '<details><summary>'+esc(title)+'</summary><pre>'+esc(body)+'</pre></details>'}
 async function load(){
  notice.textContent='';const r=await request(base+'me',{cache:'no-store'})
+ if(sandbox&&!r.ok)throw Error('No active sandbox checkout. Access expired or suspended.')
  if(r.status===401){
  data=null
  nav.textContent='Front Desk'
@@ -34,7 +39,7 @@ async function load(){
  if(!r.ok)throw Error('Portal unavailable. Contact Foldwell for setup help.')
  data=await r.json()
  nav.replaceChildren()
- if(preview)button(nav,data.admin?'View as client':'View as owner',()=>send('switch',{}),'quiet')
+ if(sandbox)nav.textContent='Stripe sandbox';else if(preview)button(nav,data.admin?'View as client':'View as owner',()=>send('switch',{}),'quiet')
  else button(nav,'Sign out',()=>send('logout',{}),'quiet')
  const {admin,accounts,paused,tasks,live}=data
  app.innerHTML='<small>'+(admin?'Owner workspace':'Client workspace')+'</small><h1>'+(admin?'Operations':'Your front desk')+'</h1>'+(paused?'<p>Setup is paused.</p>':'')
@@ -66,6 +71,7 @@ function card(a){
  else if(!preview&&profile&&a.plan!=='Starter'&&!paused&&a.status==='active')el.insertAdjacentHTML('beforeend','<p>Google will create a dedicated appointments calendar. Other calendars won’t block time here. Scheduling requires separate testing.</p><a href="'+base+'connect?sub='+encodeURIComponent(sub)+'">Connect calendar ↗</a>')
  }
  if(preview&&profile&&!admin)el.insertAdjacentHTML('beforeend','<p>Preview only · Calendar and live provider actions are disabled.</p>')
+ if(sandbox&&stage==='Owner review')el.insertAdjacentHTML('beforeend','<p>Draft generated and checks passed. The test stops here. No receptionist or phone number was purchased.</p>')
  if(profile)el.insertAdjacentHTML('beforeend',detail('Business details',Object.entries(profile).map(([k,v])=>k+' — '+v).join('\n')))
  const calls=activity.filter(x=>x.kind==='call')
  el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+calls.length+' calls · '+Math.ceil(sum(calls,x=>x.seconds)/60)+' minutes · '+activity.filter(x=>x.kind==='appointment').length+' appointments'+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
@@ -81,7 +87,7 @@ function wizard(a){
  let i=0
  function render(){
  const [title,fields]=data.steps[i]
- app.innerHTML='<form><small>Front Desk / Step '+(i+1)+' of 4</small><progress value="'+(i+1)+'" max="4"></progress><h2>'+esc(title)+'</h2><p>Use public business details only. Leave out passwords and customer records. Changes are saved on final submission.</p></form>'
+ app.innerHTML='<form><small>Front Desk / Step '+(i+1)+' of 4</small><progress value="'+(i+1)+'" max="4"></progress><h2>'+esc(title)+'</h2><p>Use public business details only. Leave out passwords and customer records. Submit on the final step.</p></form>'
  const f=app.querySelector('form')
  for(const [k,label] of Object.entries(fields)){
  const l=document.createElement('label');l.textContent=label
