@@ -15,7 +15,7 @@ let email='',state='active',ip=0
 global.fetch=async url=>{
  const path=new URL(url).pathname
  if(path.includes('line_items'))return Response.json({data:plan.prices.map(id=>({quantity:1,price:{id}}))})
- if(path.includes('subscriptions/'))return Response.json({id:path.split('/').pop(),customer:'cus_test',livemode:false,status:state,items:{data:[{quantity:1,price:{id:plan.prices.find(x=>x.includes('6ff')),unit_amount:39900,recurring:{interval:'month'}}}]},latest_invoice:{status:'paid',amount_paid:89800,id:'in_'+path.split('/').pop()}})
+ if(path.includes('subscriptions/'))return Response.json({id:path.split('/').pop(),customer:'cus_test',livemode:false,status:state,items:{data:[{quantity:1,price:{id:plan.prices.find(x=>x.includes('6ff')),unit_amount:39900,recurring:{interval:'month',interval_count:1}}}]},latest_invoice:{status:'paid',currency:'usd',billing_reason:'subscription_create',amount_paid:89800,id:'in_'+path.split('/').pop()}})
  if(path.endsWith('/token'))return Response.json({access_token:'fake',refresh_token:'secret-test-only',scope})
  if(path.endsWith('/userinfo'))return Response.json({email,hd:'example.invalid',email_verified:true,sub:'google'})
  if(path.endsWith('/calendars'))return Response.json({id:'calendar-test'})

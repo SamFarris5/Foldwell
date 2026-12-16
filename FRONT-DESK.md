@@ -18,6 +18,10 @@ Commit 9c60067 on front-desk-review. Production was excluded. The isolated sandb
 - Repeat in Stripe sandbox using the Front Desk Starter test payment link, an example.com identity and Stripe test payment methods. Check mode before submitting. Never use a real card. Complete the returning /sandbox page within an hour, then cancel the matching sandbox subscription. The status expires after one day and expired rows are pruned by subsequent signed events. Preview data is disposable.
 - Run node checks/sandbox.mjs in addition to the two suites below. Local rejection tests include invalid signatures, production origin, live events, unpaid, wrong amount, wrong payment link, invalid checkout token, replay, duplicate submission and revoked access.
 
+## Additional local billing regression tests
+
+Run node checks/billing.mjs. All three offers passed local tests with the catalog retrieved from Stripe. A one-cent invoice marked paid initially left a subscription active. The review branch now checks recurring price identities, amounts, quantities and intervals, the USD invoice reason, outstanding balance and the minimum first or renewal payment. Reduced payments and subscription updates outside regular billing go to review. Configure each sandbox plan with a recurring map from recurring price ID to monthly cents. Tests include missing line items, duplicate events, a normal renewal, a short payment, subscription changes and cancellation. Managed and Growth were tested with fixtures only. Signed Starter checkout on the isolated Cloudflare route remains a separate rehearsal.
+
 ## Design and decisions
 
 - The website promotion remains $199 through December 31 Central, then $499. Care $49 per month. Front Desk Starter $299 setup plus $199 monthly for 250 minutes. Managed $499 plus $399 for 750 minutes. Growth $999 plus $899 for 750 minutes plus web and ads services. Local Ads $299 plus $499, client-funded media. Pilot scope and dates still require agreement.

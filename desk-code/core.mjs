@@ -11,7 +11,12 @@ export const plans={
     ],
     "monthly": 899,
     "setup": 999,
-    "minutes": 750
+    "minutes": 750,
+    "recurring": {
+      "price_1Un6gKK1CRoGqxxOFXWdR02s": 47400,
+      "price_1Un6gHK1CRoGqxxOZ9rSGlwS": 4600,
+      "price_1Un6g6K1CRoGqxxOahvGoHNt": 37900
+    }
   },
   "plink_1Un6gdK1CRoGqxxOwBMqqqHO": {
     "plan": "Starter",
@@ -21,7 +26,10 @@ export const plans={
     ],
     "monthly": 199,
     "setup": 299,
-    "minutes": 250
+    "minutes": 250,
+    "recurring": {
+      "price_1Un6foK1CRoGqxxOhSfEUeea": 19900
+    }
   },
   "plink_1Un6gYK1CRoGqxxOmLL9Wio2": {
     "plan": "Managed",
@@ -31,7 +39,10 @@ export const plans={
     ],
     "monthly": 399,
     "setup": 499,
-    "minutes": 750
+    "minutes": 750,
+    "recurring": {
+      "price_1Un6ffK1CRoGqxxOFz6C7IZC": 39900
+    }
   }
 }
 export const site='https://foldwell.pages.dev', owner='hellofoldwell@gmail.com'

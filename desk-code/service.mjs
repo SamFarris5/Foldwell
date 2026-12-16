@@ -65,10 +65,11 @@ async function route({request:r,env:e}){
  const link=purchase?o.payment_link:old?.link
  const plan=(e.FRONT_LIVE==='yes'?plans:JSON.parse(e.FRONT_TEST_PLANS||'{}'))[link]
  if(!plan||(!old&&!purchase))return json({ignored:true})
+ if(old)check(old.customer===o.customer&&(!purchase||(old.link===link&&old.checkout===o.id)),403)
  const stripe=path=>api('https://api.stripe.com/v1/'+path,{headers:{Authorization:'Bearer '+e.FRONT_STRIPE_READ,'Stripe-Version':'2026-11-18.endive'}})
  let ident
  if(purchase){
- if(o.payment_status!=='paid'||o.status!=='complete'||o.mode!=='subscription'||o.currency!=='usd'||o.amount_total<(plan.setup+plan.monthly)*100)return json({ignored:true})
+ if(o.payment_status!=='paid'||o.status!=='complete'||o.mode!=='subscription'||o.currency!=='usd'||!Number.isSafeInteger(o.amount_total)||o.amount_total<(plan.setup+plan.monthly)*100)return json({ignored:true})
  check(/^cs_\w+$/.test(o.id)&&o.customer_details?.email)
  const lines=await stripe('checkout/sessions/'+o.id+'/line_items')
  check(!lines.has_more&&lines.data.every(x=>x.quantity===1)&&lines.data.map(x=>x.price.id).sort().join()===plan.prices.join(),403)
@@ -77,8 +78,18 @@ async function route({request:r,env:e}){
  const current=await stripe('subscriptions/'+sub+'?expand[]=latest_invoice')
  check(current.id===sub&&current.customer===o.customer&&current.livemode===event.livemode,403)
  const items=current.items.data
- const valid=items.length===(plan.plan==='Growth'?3:1)&&items.every(i=>i.quantity===1&&plan.prices.includes(i.price.id)&&i.price.recurring?.interval==='month')&&items.reduce((sum,i)=>sum+i.price.unit_amount,0)===plan.monthly*100
- const active=valid&&current.status==='active'&&!current.pause_collection&&current.latest_invoice?.status==='paid'&&current.latest_invoice.amount_paid>0
+ const expected=plan.recurring||{}
+ const valid=!current.items.has_more&&items.length>0&&items.length===Object.keys(expected).length&&
+  new Set(items.map(i=>i.price.id)).size===items.length&&
+  items.every(i=>i.quantity===1&&expected[i.price.id]===i.price.unit_amount&&i.price.recurring?.interval==='month'&&i.price.recurring.interval_count===1)&&
+  items.reduce((sum,i)=>sum+i.price.unit_amount,0)===plan.monthly*100
+ const latest=current.latest_invoice
+ const initial=latest?.billing_reason==='subscription_create'||(!old&&purchase)
+ const minimum=100*(plan.monthly+(initial?plan.setup:0))
+ const paid=latest?.status==='paid'&&latest.currency==='usd'&&Number.isSafeInteger(latest.amount_paid)&&latest.amount_paid>=minimum&&
+  (!latest.amount_due||latest.amount_paid>=latest.amount_due)&&(!latest.amount_remaining)&&
+  ['subscription_create','subscription_cycle'].includes(latest.billing_reason)
+ const active=valid&&current.status==='active'&&!current.pause_collection&&paid
  const status=active?(current.cancel_at_period_end?'ending':'active'):current.status==='active'?'review':current.status
  const ops=[]
  if(purchase)ops.push(stmt('INSERT OR IGNORE INTO fw_accounts(sub,ident,customer,link,checkout,status,stamp,created) VALUES(?,?,?,?,?,?,?,?)',sub,ident,o.customer,link,o.id,status,event.created,t))
