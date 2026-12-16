@@ -249,7 +249,7 @@ async function schedule(db,secret,id,request,form,post,voice){
   const mine=active.filter(testEvent)
   const free=slotList(now).filter(t=>!active.some(e=>!e.start?.dateTime||!e.end?.dateTime||!(Date.parse(e.start.dateTime)>=t+30*minute||Date.parse(e.end.dateTime)<=t)))
   const current=mine[0]
-  if(voice&&op==='check')return reply({status:'available_times',duration_minutes:30,can_book:!current,slots:free.map(t=>({slot:String(t),time:label.format(t)}))})
+  if(voice&&op==='check')return reply({status:'available_times',duration_minutes:30,can_book:!current,instruction:current?'New booking unavailable. To reschedule your own visit use move with the latest revision from this conversation. Do not use book.':'Use book after confirmation.',slots:free.map(t=>({slot:String(t),time:label.format(t)}))})
   const conflict=()=>voice?reply({status:'no_change',instruction:'Do not confirm. Check again or ask the owner to reset the demo.'}):response(null,303,{Location:base+'desk?changed=1'})
   if(post){
    const t=Number(form.get('slot'))
@@ -258,14 +258,14 @@ async function schedule(db,secret,id,request,form,post,voice){
     if(current)return conflict()
     const saved=await google(token,root+'?sendUpdates=none','POST',{...timing(t),summary:'Foldwell • Fictional test visit',visibility:'private',reminders:{useDefault:false,overrides:[]},extendedProperties:{private:{foldwell:marker}}})
     if(!saved.id||Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
-    if(voice)return confirmation(saved,t,'booked')
+    if(voice)return confirmation(token,root,saved,t,'booked')
    }else{
-    if(!current?.etag||!current.id||form.get('revision')!==await hash(current.id+current.etag))return conflict()
+    if(!current?.etag||!current.id||!await matchesRevision(current,form.get('revision'),voice))return conflict()
     const path=root+'/'+encodeURIComponent(current.id)+'?sendUpdates=none'
     if(op==='move'){
      const saved=await google(token,path,'PATCH',timing(t),current.etag)
      if(Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
-     if(voice)return confirmation(saved,t,'moved')
+     if(voice)return confirmation(token,root,saved,t,'moved')
     }else {
      await google(token,path,'DELETE',null,current.etag)
      if(voice)return reply({status:'cancelled'})
@@ -283,7 +283,15 @@ async function schedule(db,secret,id,request,form,post,voice){
   return page('Pilot schedule',warning+'<b>'+(current?'Test visit · '+label.format(new Date(current.start.dateTime)):'No upcoming test visit')+'</b><br>Central time · 30 minutes · next seven days. This reads only the Foldwell Pilot calendar. Changes here update Google Calendar. No invitations are sent.</p>'+controls+pairing+'<hr>'+formOpen+'<button name="op" value="disconnect" style="background:#282831">Disconnect calendar</button></form><p><small>Disconnect removes the saved token and signs you out. The calendar stays in Google. You can also revoke access in your Google account.</small>','',200,'desk')
  }
 
-async function confirmation(saved,t,status){
+async function matchesRevision(event,value,voice){
+ const full=await hash(event.id+event.etag)
+ return value===full||(voice&&value===full.slice(0,16))
+}
+async function confirmation(token,root,saved,t,status){
  if(!saved.id||!saved.etag)throw Error('incomplete')
- return reply({status,time:label.format(t),revision:await hash(saved.id+saved.etag)})
+ const verified=await google(token,root+'/'+encodeURIComponent(saved.id))
+ if(verified.id!==saved.id||!verified.etag||verified.status!=='confirmed'||!testEvent(verified)||
+    Date.parse(verified.start?.dateTime)!==t||Date.parse(verified.end?.dateTime)!==t+30*minute)
+  throw Error('unverified')
+ return reply({status,verified:true,time:label.format(t),revision:(await hash(verified.id+verified.etag)).slice(0,16)})
 }
