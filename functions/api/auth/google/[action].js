@@ -249,7 +249,17 @@ async function schedule(db,secret,id,request,form,post,voice){
   const mine=active.filter(testEvent)
   const free=slotList(now).filter(t=>!active.some(e=>!e.start?.dateTime||!e.end?.dateTime||!(Date.parse(e.start.dateTime)>=t+30*minute||Date.parse(e.end.dateTime)<=t)))
   const current=mine[0]
-  if(voice&&op==='check')return reply({status:'available_times',duration_minutes:30,can_book:!current,instruction:current?'New booking unavailable. To reschedule your own visit use move with the latest revision from this conversation. Do not use book.':'Use book after confirmation.',slots:free.map(t=>({slot:String(t),time:label.format(t)}))})
+  if(voice&&op==='check'){
+   if(current&&(mine.length!==1||!current.etag||!await matchesRevision(current,form.get('revision'),true)))
+    return reply({status:'pilot_occupied',can_book:false,slots:[],instruction:'No new demo visits. Do not offer times. Ask Sam to reset the pilot. For a visit booked in this call only, check again with its revision.'})
+   const day=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'long',month:'long',day:'numeric',year:'numeric'})
+   const today=day.format(now)
+   let next=now
+   while(day.format(next)===today)next+=hour
+   const tomorrow=day.format(next)
+   return reply({status:'available_times',today,tomorrow,duration_minutes:30,can_book:!current,allowed_action:current?'move':'book',
+    slots:free.map(t=>({slot:String(t),time:label.format(t),day:day.format(t)===today?'today':day.format(t)===tomorrow?'tomorrow':'later'}))})
+  }
   const conflict=()=>voice?reply({status:'no_change',instruction:'Do not confirm. Check again or ask the owner to reset the demo.'}):response(null,303,{Location:base+'desk?changed=1'})
   if(post){
    const t=Number(form.get('slot'))
