@@ -1,4 +1,11 @@
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),nav=document.querySelector('#nav')
+const preview=location.hostname.endsWith('.foldwell.pages.dev')
+const demo=preview?await import('./desk-preview.js'):null
+const request=preview?demo.simulate:fetch.bind(window)
+if(preview){
+ document.querySelector('footer').textContent='Fictional preview. Refresh to reset. No sign-in, payments, calls or email.'
+ document.querySelector('header').insertAdjacentHTML('afterend','<section class="panel blue"><b>Interactive preview</b> · Fictional data only. Nothing is saved or sent.</section>')
+}
 const base='/api/front/'
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const money=x=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(x)
@@ -11,13 +18,13 @@ function button(where,title,action,style=''){
  where.append(b)
 }
 async function send(action,body){
- const res=await fetch(base+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const res=await request(base+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!res.ok)throw Error((await res.json()).error)
  await load()
 }
 function detail(title,body){return '<details><summary>'+esc(title)+'</summary><pre>'+esc(body)+'</pre></details>'}
 async function load(){
- notice.textContent='';const r=await fetch(base+'me',{cache:'no-store'})
+ notice.textContent='';const r=await request(base+'me',{cache:'no-store'})
  if(r.status===401){
  data=null
  nav.textContent='Front Desk'
@@ -26,7 +33,9 @@ async function load(){
  }
  if(!r.ok)throw Error('Portal unavailable. Contact Foldwell for setup help.')
  data=await r.json()
- nav.replaceChildren();button(nav,'Sign out',()=>send('logout',{}),'quiet')
+ nav.replaceChildren()
+ if(preview)button(nav,data.admin?'View as client':'View as owner',()=>send('switch',{}),'quiet')
+ else button(nav,'Sign out',()=>send('logout',{}),'quiet')
  const {admin,accounts,paused,tasks,live}=data
  app.innerHTML='<small>'+(admin?'Owner workspace':'Client workspace')+'</small><h1>'+(admin?'Operations':'Your front desk')+'</h1>'+(paused?'<p>Setup is paused.</p>':'')
  if(admin){
@@ -54,8 +63,9 @@ function card(a){
  if(!paused&&a.status==='active'&&['Awaiting setup','Changes requested','Checks failed'].includes(stage))button(el,profile?'Revise details':'Set up your receptionist →',()=>wizard(a),'primary')
  if(stage==='Customer review'&&!paused&&a.status==='active')button(el,'Confirm details for testing',()=>action('confirm'))
  if(a.calendar)button(el,'Disconnect calendar',()=>action('disconnect'),'quiet')
- else if(profile&&a.plan!=='Starter'&&!paused&&a.status==='active')el.insertAdjacentHTML('beforeend','<p>Google will create a dedicated appointments calendar. Other calendars won’t block time here. Scheduling requires separate testing.</p><a href="'+base+'connect?sub='+encodeURIComponent(sub)+'">Connect calendar ↗</a>')
+ else if(!preview&&profile&&a.plan!=='Starter'&&!paused&&a.status==='active')el.insertAdjacentHTML('beforeend','<p>Google will create a dedicated appointments calendar. Other calendars won’t block time here. Scheduling requires separate testing.</p><a href="'+base+'connect?sub='+encodeURIComponent(sub)+'">Connect calendar ↗</a>')
  }
+ if(preview&&profile&&!admin)el.insertAdjacentHTML('beforeend','<p>Preview only · Calendar and live provider actions are disabled.</p>')
  if(profile)el.insertAdjacentHTML('beforeend',detail('Business details',Object.entries(profile).map(([k,v])=>k+' — '+v).join('\n')))
  const calls=activity.filter(x=>x.kind==='call')
  el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+calls.length+' calls · '+Math.ceil(sum(calls,x=>x.seconds)/60)+' minutes · '+activity.filter(x=>x.kind==='appointment').length+' appointments'+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
@@ -67,7 +77,7 @@ function card(a){
  }else el.insertAdjacentHTML('beforeend','<p>No activity imported.</p>')
 }
 function wizard(a){
- const v={zone:'America/Chicago',name:'Avery',voice:'Tamsin',duration:'30',...a.profile}
+ const v={zone:'America/Chicago',name:'Avery',voice:'Tamsin',duration:'30',...demo?.sample,...a.profile}
  let i=0
  function render(){
  const [title,fields]=data.steps[i]
