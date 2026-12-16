@@ -69,3 +69,7 @@ Run node checks/notifications.mjs and node checks/journey.mjs. The full-service 
 In the browser-only /frontdesk preview use View as owner to step the test clock before submitting. Refresh resets state. Show fictional call history populates two sample transcripts, a missed call and an appointment for search and filtering. The separate Stripe sandbox path has no sample activity or role switch.
 
 Cloudflare preview a42ce49 was browser-tested for reminder expiration at 24, 72 and 96 hours, all three activity filters and transcript keyword search. Counts use singular and plural labels in the follow-up patch.
+
+## Offline fulfillment recovery
+
+Run node checks/recovery.mjs on Node 24. The offline resumeSimulation helper in desk-code/recovery.mjs uses SQLite-compatible step claims keyed by subscription and operation. It checks the current billing and approval state before each step, resumes from saved identifiers, requires an explicit integer budget for simulated publication and number assignment, and blocks ambiguous writes for manual reconciliation. Only simulated QA retries automatically. Local tests covered concurrent attempts, a lost number response, changed configuration, cancellation, a pause after publication, missing budget and resumption. All six local suites passed. No network route or scheduler calls this helper. Before any production adaptation require a transactional spend reservation, encrypted number storage, a verified provider lookup for recovery, durable delivery deduplication and explicit owner authorization.

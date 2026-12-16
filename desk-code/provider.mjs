@@ -15,9 +15,9 @@ export function retellTransport(token,request){
 }
 export async function rehearse(order,provider,lock){
  const {profile:v,plan,sub}=order
- check(provider.simulated===true&&order.paid&&order.active&&!order.paused,403)
+ check(provider.simulated===true&&order.paid===true&&order.active===true&&!order.paused&&!order.hold&&['Starter','Managed','Growth'].includes(plan),403)
  const config=build(v,plan)
- check(Object.values(qa(v,config)).every(Boolean)&&order.customerApproved&&order.draftApproved,409)
+ check(Object.values(qa(v,config)).every(Boolean)&&order.customerApproved===true&&order.draftApproved===true,409)
  check(await lock(sub),409)
  const {llm_id}=await provider.llm({general_prompt:config.prompt,begin_message:config.greeting,general_tools:[{type:'end_call',name:'end_call',description:'End after confirming the next step.'},...provider.tools]})
  check(llm_id,503)
@@ -27,9 +27,9 @@ export async function rehearse(order,provider,lock){
  const required=['hours','pricing','unknown','callback','disclosure','escalation',...plan==='Starter'?[]:['book','conflict','move','cancel',...v.destination?['transfer']:[]]]
  const failures=required.filter(k=>results[k]!==true)
  if(failures.length)return {stage:'QA failed',failures,agent_id}
- if(!order.finalApproval||!order.numberApproval||order.budgetCents<200)return {stage:'Awaiting authorization',agent_id}
+ if(order.finalApproval!==true||order.numberApproval!==true||!Number.isSafeInteger(order.budgetCents)||order.budgetCents<200)return {stage:'Awaiting authorization',agent_id}
  const version=await provider.publish(agent_id)
- check(Number.isInteger(version),503)
+ check(Number.isInteger(version)&&version>=0,503)
  const {phone_number}=await provider.number({area_code:Number(v.area),inbound_agents:[{agent_id,agent_version:version,weight:1}]})
  check(phone_number?.startsWith('+1'+v.area),503)
  return {stage:'Simulated delivery',agent_id,phone_number,draft:letter('ready',phone_number)}
