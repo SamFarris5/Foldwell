@@ -1,6 +1,7 @@
 const app=document.querySelector('#app'),notice=document.querySelector('#notice'),nav=document.querySelector('#nav')
 const preview=location.hostname.endsWith('.foldwell.pages.dev')
 const sandbox=preview&&location.pathname==='/sandbox'
+const ownerPreview=preview&&!sandbox?await import('./owner-preview.js'):null
 const demo=sandbox?await import('./sandbox-ui.js'):preview?await import('./desk-preview.js'):null
 const request=preview?demo.simulate:fetch.bind(window)
 if(sandbox){
@@ -60,14 +61,20 @@ async function load(){
   button(row,'Dismiss',()=>send('dismiss',{id:x.id}),'quiet')
   list.append(row)
  }
+ if(ownerPreview){
+  const records=document.createElement('div')
+  for(const account of accounts)card(account,records)
+  ownerPreview.drawOwner({app,data,list,records,button,send,money,example:demo.sample})
+  return
+ }
  app.append(list)
  button(app,paused?'Resume setup':'Pause setup',()=>send('pause',{pause:!paused}))
  }
  if(!accounts.length)app.insertAdjacentHTML('beforeend','<p>'+(admin?'No subscriptions recorded yet.':'No eligible Front Desk subscription is linked to this sign-in. Check your checkout email or contact Foldwell.')+'</p>')
  for(const a of accounts)card(a)
 }
-function card(a){
- const el=document.createElement('section');el.className='panel';app.append(el)
+function card(a,parent=app){
+ const el=document.createElement('section');el.className='panel';parent.append(el)
  const {admin,paused}=data,{sub,version,profile,stage,activity}=a
  const action=(name,extra={})=>send(name,{sub,version,...extra})
  el.innerHTML='<small>'+esc(a.plan)+' · '+(sandbox?'Test payment verified':esc(a.status)+' · '+esc(sub.slice(-6)))+'</small><h2>'+esc(profile?.business||'Front Desk')+'</h2><p>'+esc(a.hold?'On hold':stage)+' · '+esc(a.phone||'No number assigned')+'</p>'

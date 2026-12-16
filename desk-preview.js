@@ -20,6 +20,7 @@ function sampleActivity(){
 export async function simulate(path,opts){
  const op=path.split('/').pop()
  const input=JSON.parse(opts?.body||'{}')
+ if((db.paused||a.hold)&&['submit','confirm'].includes(op)||op==='review'&&input.decision==='Approve draft'&&(db.paused||a.hold||a.stage!=='Owner review'))return Response.json({error:'Setup unavailable.'},{status:409})
  if(op==='switch')db.admin=!db.admin
  if(op==='clock'&&db.admin)db.clock=start+input.hours*3600
  if(op==='examples')sampleActivity()

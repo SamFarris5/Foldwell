@@ -73,3 +73,7 @@ Cloudflare preview a42ce49 was browser-tested for reminder expiration at 24, 72 
 ## Offline fulfillment recovery
 
 Run node checks/recovery.mjs on Node 24. The offline resumeSimulation helper in desk-code/recovery.mjs uses SQLite-compatible step claims keyed by subscription and operation. It checks the current billing and approval state before each step, resumes from saved identifiers, requires an explicit integer budget for simulated publication and number assignment, and blocks ambiguous writes for manual reconciliation. Only simulated QA retries automatically. Local tests covered concurrent attempts, a lost number response, changed configuration, cancellation, a pause after publication, missing budget and resumption. All six local suites passed. No network route or scheduler calls this helper. Before any production adaptation require a transactional spend reservation, encrypted number storage, a verified provider lookup for recovery, durable delivery deduplication and explicit owner authorization.
+
+## Owner dashboard preview
+
+Select View as owner at /frontdesk on the review host. Overview, Pipeline, Approvals, Activity, Messages and System use fictional browser state. Explore the monthly contribution slider, sample weekly chart, editable prospect stages and sample approval. No prospect details are persisted or sent. Pause affects the preview only. Run node checks/owner.mjs in addition to the other local tests.
