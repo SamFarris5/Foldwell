@@ -66,8 +66,10 @@ export async function onRequest({request,env}){
  if(state==='verified'||state!==u.searchParams.get('state'))return fail('state')
  if(u.searchParams.has('error'))return fail('denied')
  if(!code)return fail('code')
+ // Never follow a redirect with credentials. Reject 3xx through the response.ok checks.
+ let stage='exchange'
  try{
-  const token=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:id,client_secret:secret,code,code_verifier:verifier,redirect_uri:site+base+'callback',grant_type:'authorization_code'}).toString()})
+  const token=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:id,client_secret:secret,code,code_verifier:verifier,redirect_uri:site+base+'callback',grant_type:'authorization_code'}).toString()})
   if(!token.ok){
    const err=await token.json().catch(()=>({}))
    if(err.error==='invalid_client')return fail('credentials')
@@ -78,12 +80,13 @@ export async function onRequest({request,env}){
   const grant=await token.json()
   if(!grant.access_token)return fail('exchange')
   if(!grant.scope?.split(/\s+/).includes(scope))return fail('scope')
-  const account=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{redirect:'error',headers:{Authorization:'Bearer '+grant.access_token}})
+  stage='identity'
+  const account=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{redirect:'manual',headers:{Authorization:'Bearer '+grant.access_token}})
   if(!account.ok)return fail('identity')
   const info=await account.json()
   if(info.email_verified!==true||typeof info.email!=='string')return fail('identity')
   if(info.email.trim().toLowerCase()!==owner)return fail('account')
   const proof=Date.now()+'.verified.'+random()
   return redirect(base+'result',proof+'.'+await stamp(proof))
- }catch{return fail('network')}
+ }catch{return fail(stage)}
 }
