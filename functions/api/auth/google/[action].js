@@ -17,7 +17,7 @@ function response(body,status=200,extra={}) {
 function page(title,copy,button='',status=200){
  return response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendar check • Foldwell</title>
  <style>body{font:17px/1.55 Arial;color:#191922;background:#f7f7f3;margin:10vh auto;padding:6vw;max-width:600px}h1{font-size:clamp(36px,6vw,60px);line-height:1.04;letter-spacing:-.055em}b,a{color:#244aff}p{margin:24px 0}button{font:inherit;background:#244aff;color:white;padding:13px 20px;border:0;border-radius:30px;cursor:pointer}small{color:#535560}hr{border:0;border-top:1px solid #ccc;margin:32px 0}</style>
- <b>Foldwell.</b> &nbsp; <small>Calendar / private pilot</small><hr><h1>${title}</h1><p>${copy}</p>${button?'<form method="post" action="'+base+'start"><button>'+button+' ↗</button></form>':''}<hr><a href="/#privacy">Privacy</a> · <a href="/">Back to Foldwell</a></html>`,status)
+ <b>Foldwell.</b> &nbsp; <small>Calendar / private pilot</small><hr><h1>${title}</h1><p>${copy}</p>${button?'<form method="post" action="'+base+'start"><button>'+button+' ↗</button></form>':''}<hr><a href="/#privacy">Privacy</a> · <a href="/">Back to Foldwell</a></html>`,status,button?{'Referrer-Policy':'same-origin'}:{})
 }
 function redirect(location,value=''){
  return response(null,303,{Location:location,'Set-Cookie':cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(value?600:0)})
