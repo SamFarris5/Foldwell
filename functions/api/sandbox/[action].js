@@ -60,7 +60,7 @@ export async function onRequest({request:r,env}){
    check(result.meta.changes===1,409)
    return reply({checks,stage:'Owner review'})
   }
-  return reply({steps,accounts:[{sub:'sandbox',enabled:true,plan:'Starter',stage:row.stage,status:'test payment verified',activity:[],version:0}],admin:false,paused:false,live:false})
+  return reply({steps,accounts:[{sub:'sandbox',enabled:true,plan:'Starter',stage:row.stage,status:'active',activity:[],version:0}],admin:false,paused:false,live:false})
  }catch(e){
   const code=[400,401,403,404,405,409,413].includes(e.status)?e.status:503
   return reply({error:code===400?'Check your fictional details and transfer number.':'Sandbox access unavailable.'},code)

@@ -58,7 +58,7 @@ function card(a){
  const el=document.createElement('section');el.className='panel';app.append(el)
  const {admin,paused}=data,{sub,version,profile,stage,activity}=a
  const action=(name,extra={})=>send(name,{sub,version,...extra})
- el.innerHTML='<small>'+esc(a.plan)+' · '+esc(a.status)+' · '+esc(sub.slice(-6))+'</small><h2>'+esc(profile?.business||'Front Desk')+'</h2><p>'+esc(a.hold?'On hold':stage)+' · '+esc(a.phone||'No number assigned')+'</p>'
+ el.innerHTML='<small>'+esc(a.plan)+' · '+(sandbox?'Test payment verified':esc(a.status)+' · '+esc(sub.slice(-6)))+'</small><h2>'+esc(profile?.business||'Front Desk')+'</h2><p>'+esc(a.hold?'On hold':stage)+' · '+esc(a.phone||'No number assigned')+'</p>'
  if(admin){
  const cost=a.minutes*.12+2
  el.innerHTML+='<p>'+money(a.monthly)+'/mo · '+money(cost)+' modelled full voice usage · '+money(a.monthly-cost)+' before fees, labor and other services.</p>'
