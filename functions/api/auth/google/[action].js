@@ -24,13 +24,14 @@ function redirect(location,value=''){
 }
 export async function onRequest({request,env}){
  const u=new URL(request.url),action=u.pathname.slice(base.length)
- if(u.origin!==site||!['start','callback','result','pilot','desk'].includes(action))return response('Not found',404)
+ if(u.origin!==site||!['start','callback','result','pilot','desk','retell'].includes(action))return response('Not found',404)
  const id=env.GOOGLE_CLIENT_ID?.trim(),secret=env.GOOGLE_CLIENT_SECRET?.trim()
  if(!id?.endsWith('.apps.googleusercontent.com')||!secret)return page('Setup pending','The calendar connection is waiting for production credentials. No calendar has been connected.', '',503)
  const saved=(request.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)||''
  const stamp=async (value)=>{const k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(await crypto.subtle.sign('HMAC',k,enc.encode('foldwell-verify-v1:'+value)))}
  const db=env.CALENDAR_DB
  const pilot=action==='pilot'
+ if(action==='retell')return retell(request,env,secret,id).catch(()=>reply({status:'unconfirmed',instruction:'Do not claim success. Ask the owner to check the pilot schedule.'},503))
  if(action==='desk')return desk(request,env,secret,id).catch(()=>page('Calendar unavailable','No change has been confirmed. <a href="'+base+'desk">Reload the calendar</a> before retrying. If access expired, <a href="'+base+'pilot">reconnect</a>.'))
  const messages={
   storage:'The private database is unavailable. Check the Cloudflare binding.',
@@ -199,9 +200,45 @@ async function desk(request,env,secret,id){
   if(await get(db,'session')!==await hash(session)||!(Number(await get(db,'until'))>Date.now()))return login()
   const op=form?.get('op')
   if(op==='disconnect'){
-   await db.batch(['session','until','grant'].map(k=>dbq(db,'DELETE FROM fw_calendar WHERE k=?',k)))
+   await db.batch(['session','until','grant','bridge'].map(k=>dbq(db,'DELETE FROM fw_calendar WHERE k=?',k)))
    return sessionRedirect('pilot','')
   }
+  if(op==='pair'){
+   if(await get(db,'bridge'))return sessionRedirect('desk',session)
+   const key=random()
+   await put(db,'bridge',await hash(key))
+   return page('Retell pilot key','Use this once in the private Retell function header. Keep it out of chat and agent prompts. <br><code style="overflow-wrap:anywhere">'+key+'</code><br><a href="'+base+'desk">Return to schedule</a>')
+  }
+  if(op==='unlink'){
+   await remove(db,'bridge')
+   return response(null,303,{Location:base+'desk'})
+  }
+  return schedule(db,secret,id,request,form,post,false)
+ }
+ return post?locked(db,handle):handle()
+}
+function reply(data,status=200){
+ return response(JSON.stringify({mode:'fictional demo only',timezone:'America/Chicago',...data}),status,{'Content-Type':'application/json'})
+}
+async function retell(request,env,secret,id){
+ if(request.method!=='POST'||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return reply({status:'invalid'},400)
+ const db=env.CALENDAR_DB
+ const key=request.headers.get('X-Foldwell-Pilot')||''
+ const denied=()=>reply({status:'unauthorized'},401)
+ if(!db||!/^[a-zA-Z0-9_-]{43}$/.test(key))return denied()
+ const digest=await hash(key)
+ if(await get(db,'bridge')!==digest)return denied()
+ const raw=await request.text()
+ const args=raw.length<=1024?await Promise.resolve().then(()=>JSON.parse(raw)).catch(()=>null):null
+ if(!args||!['check','book','move','cancel'].includes(args.op)||Object.keys(args).some(k=>!['op','slot','revision'].includes(k)||typeof args[k]!=='string'))return reply({status:'invalid'},400)
+ const form=new URLSearchParams(args)
+ return locked(db,async()=>{
+  if(await get(db,'bridge')!==digest)return denied()
+  return schedule(db,secret,id,request,form,true,true)
+ })
+}
+async function schedule(db,secret,id,request,form,post,voice){
+  const op=form?.get('op')
   const calendar=await get(db,'calendar')
   if(!calendar||calendar==='primary')throw Error('calendar')
   const token=await access(db,secret,id),root=events(calendar),now=Date.now()
@@ -212,7 +249,8 @@ async function desk(request,env,secret,id){
   const mine=active.filter(testEvent)
   const free=slotList(now).filter(t=>!active.some(e=>!e.start?.dateTime||!e.end?.dateTime||!(Date.parse(e.start.dateTime)>=t+30*minute||Date.parse(e.end.dateTime)<=t)))
   const current=mine[0]
-  const conflict=()=>response(null,303,{Location:base+'desk?changed=1'})
+  if(voice&&op==='check')return reply({status:'available_times',duration_minutes:30,can_book:!current,slots:free.map(t=>({slot:String(t),time:label.format(t)}))})
+  const conflict=()=>voice?reply({status:'no_change',instruction:'Do not confirm. Check again or ask the owner to reset the demo.'}):response(null,303,{Location:base+'desk?changed=1'})
   if(post){
    const t=Number(form.get('slot'))
    if(mine.length>1||!['book','move','cancel'].includes(op)||(!free.includes(t)&&op!=='cancel'))return conflict()
@@ -220,13 +258,18 @@ async function desk(request,env,secret,id){
     if(current)return conflict()
     const saved=await google(token,root+'?sendUpdates=none','POST',{...timing(t),summary:'Foldwell • Fictional test visit',visibility:'private',reminders:{useDefault:false,overrides:[]},extendedProperties:{private:{foldwell:marker}}})
     if(!saved.id||Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
+    if(voice)return confirmation(saved,t,'booked')
    }else{
     if(!current?.etag||!current.id||form.get('revision')!==await hash(current.id+current.etag))return conflict()
     const path=root+'/'+encodeURIComponent(current.id)+'?sendUpdates=none'
     if(op==='move'){
      const saved=await google(token,path,'PATCH',timing(t),current.etag)
      if(Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
-    }else await google(token,path,'DELETE',null,current.etag)
+     if(voice)return confirmation(saved,t,'moved')
+    }else {
+     await google(token,path,'DELETE',null,current.etag)
+     if(voice)return reply({status:'cancelled'})
+    }
    }
    return response(null,303,{Location:base+'desk'})
   }
@@ -235,7 +278,12 @@ async function desk(request,env,secret,id){
   const available=free.map(t=>'<option value="'+t+'">'+label.format(t)+'</option>').join('')
   const warning=new URL(request.url).search?'<p>That request was not applied. Check the updated times below.</p>':''
   const controls=mine.length>1?'Multiple pilot visits found. Check Google Calendar.':(free.length?formOpen+'<label>Available times<br><select style="font:inherit;padding:12px;margin:10px 0" name="slot">'+available+'</select></label><br><button name="op" value="'+(current?'move':'book')+'">'+(current?'Move test visit':'Book test visit')+'</button></form>':'No available test slots.')+(current?'<br>'+formOpen+'<button style="background:#612030" name="op" value="cancel">Cancel test visit</button></form>':'')
-  return page('Pilot schedule',warning+'<b>'+(current?'Test visit · '+label.format(new Date(current.start.dateTime)):'No upcoming test visit')+'</b><br>Central time · 30 minutes · next seven days. This reads only the Foldwell Pilot calendar. Changes here update Google Calendar. No invitations are sent.</p>'+controls+'<hr>'+formOpen+'<button name="op" value="disconnect" style="background:#282831">Disconnect calendar</button></form><p><small>Disconnect removes the saved token and signs you out. The calendar stays in Google. You can also revoke access in your Google account.</small>','',200,'desk')
+  const paired=await get(db,'bridge')
+  const pairing='<hr><b>Retell pilot</b><p>One fictional visit at a time. '+(paired?'Key enabled. Revoke it here to stop agent access.':'A key allows checking times and managing fictional visits only.')+'</p>'+formOpen+'<button name="op" value="'+(paired?'unlink':'pair')+'">'+(paired?'Revoke pilot key':'Create pilot key')+'</button></form>'
+  return page('Pilot schedule',warning+'<b>'+(current?'Test visit · '+label.format(new Date(current.start.dateTime)):'No upcoming test visit')+'</b><br>Central time · 30 minutes · next seven days. This reads only the Foldwell Pilot calendar. Changes here update Google Calendar. No invitations are sent.</p>'+controls+pairing+'<hr>'+formOpen+'<button name="op" value="disconnect" style="background:#282831">Disconnect calendar</button></form><p><small>Disconnect removes the saved token and signs you out. The calendar stays in Google. You can also revoke access in your Google account.</small>','',200,'desk')
  }
- return post?locked(db,handle):handle()
+
+async function confirmation(saved,t,status){
+ if(!saved.id||!saved.etag)throw Error('incomplete')
+ return reply({status,time:label.format(t),revision:await hash(saved.id+saved.etag)})
 }
