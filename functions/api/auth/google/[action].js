@@ -1,4 +1,4 @@
-// Foldwell private OAuth preflight. No durable token storage or calendar writes.
+// /start is transient. /pilot separately opts the owner into an isolated calendar.
 const site = 'https://foldwell.pages.dev'
 const base = '/api/auth/google/'
 const owner = 'hellofoldwell@gmail.com'
@@ -14,22 +14,28 @@ function response(body,status=200,extra={}) {
  'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow',
  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com",...extra}})
 }
-function page(title,copy,button='',status=200){
+function page(title,copy,button='',status=200,target='start'){
  return response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendar check • Foldwell</title>
  <style>body{font:17px/1.55 Arial;color:#191922;background:#f7f7f3;margin:10vh auto;padding:6vw;max-width:600px}h1{font-size:clamp(36px,6vw,60px);line-height:1.04;letter-spacing:-.055em}b,a{color:#244aff}p{margin:24px 0}button{font:inherit;background:#244aff;color:white;padding:13px 20px;border:0;border-radius:30px;cursor:pointer}small{color:#535560}hr{border:0;border-top:1px solid #ccc;margin:32px 0}</style>
- <b>Foldwell.</b> &nbsp; <small>Calendar / private pilot</small><hr><h1>${title}</h1><p>${copy}</p>${button?'<form method="post" action="'+base+'start"><button>'+button+' ↗</button></form>':''}<hr><a href="/#privacy">Privacy</a> · <a href="/">Back to Foldwell</a></html>`,status,button?{'Referrer-Policy':'same-origin'}:{})
+ <b>Foldwell.</b> &nbsp; <small>Calendar / private pilot</small><hr><h1>${title}</h1><p>${copy}</p>${button?'<form method="post" action="'+base+target+'"><button>'+button+' ↗</button></form>':''}<hr><a href="/#privacy">Privacy</a> · <a href="/">Back to Foldwell</a></html>`,status,(button||target==='desk')?{'Referrer-Policy':'same-origin'}:{})
 }
 function redirect(location,value=''){
  return response(null,303,{Location:location,'Set-Cookie':cookie+'='+value+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(value?600:0)})
 }
 export async function onRequest({request,env}){
  const u=new URL(request.url),action=u.pathname.slice(base.length)
- if(u.origin!==site||!['start','callback','result'].includes(action))return response('Not found',404)
+ if(u.origin!==site||!['start','callback','result','pilot','desk'].includes(action))return response('Not found',404)
  const id=env.GOOGLE_CLIENT_ID?.trim(),secret=env.GOOGLE_CLIENT_SECRET?.trim()
  if(!id?.endsWith('.apps.googleusercontent.com')||!secret)return page('Setup pending','The calendar connection is waiting for production credentials. No calendar has been connected.', '',503)
  const saved=(request.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)||''
  const stamp=async (value)=>{const k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(await crypto.subtle.sign('HMAC',k,enc.encode('foldwell-verify-v1:'+value)))}
+ const db=env.CALENDAR_DB
+ const pilot=action==='pilot'
+ if(action==='desk')return desk(request,env,secret,id).catch(()=>page('Calendar unavailable','No change has been confirmed. <a href="'+base+'desk">Reload the calendar</a> before retrying. If access expired, <a href="'+base+'pilot">reconnect</a>.'))
  const messages={
+  storage:'The private database is unavailable. Check the Cloudflare binding.',
+  refresh:'Offline access was not granted. Reconnect the Foldwell account.',
+  setup:'Calendar initialization could not be confirmed. Check for an existing Foldwell Pilot calendar before retrying.',
   session:'The browser session expired or its cookie was missing. Start again in this tab.',
   state:'The sign-in request changed. Start again in just one tab.',
   denied:'Google did not approve access. Check that the Foldwell account is a test user.',
@@ -45,12 +51,15 @@ export async function onRequest({request,env}){
   network:'The verification service could not reach Google. Try again.'
  }
  const reason=u.searchParams.get('retry')
- const fail=key=>redirect(base+'start?retry='+key)
- if(action==='start'){
+ const connecting=pilot||saved.split('.')[1]?.startsWith('P-')
+ const fail=key=>redirect(base+(connecting?'pilot':'start')+'?retry='+key)
+ if(pilot&&!db)return page('Setup pending','The pilot database is not connected.', '',503)
+ if(pilot&&request.method==='GET')return page('Connect the pilot calendar', (Object.hasOwn(messages,reason)?'<strong>'+messages[reason]+'</strong><br><br>':'')+'Only '+owner+' can connect. Approving creates or reuses one separate <b>Foldwell Pilot</b> calendar and stores encrypted Google access for future scheduling in Cloudflare D1. Your primary calendar is excluded. No real callers, emails or invitations. Use fictional bookings only. You can disconnect in the pilot dashboard. <br><br><a href="'+base+'desk">Open an existing session</a>', 'Connect with Google',200,'pilot')
+ if(action==='start'||pilot){
   if(request.method==='GET')return page(u.search?'Authorization incomplete':'Check Google Calendar', (Object.hasOwn(messages,reason)?messages[reason]+' ':'')+'Only '+owner+' can complete this check. Google will ask for permission to manage separate calendars created by this app. This check verifies access and discards the token. It does not read your existing events or create bookings.','Continue with Google')
   if(request.method!=='POST'||request.headers.get('Origin')!==site)return response('Invalid origin',403)
-  const state=random(),verifier=random(),data=[Date.now(),state,verifier].join('.')
-  const query=new URLSearchParams({client_id:id,redirect_uri:site+base+'callback',response_type:'code',scope:'openid email '+scope,access_type:'online',prompt:'select_account',login_hint:owner,state,code_challenge:await hash(verifier),code_challenge_method:'S256'})
+  const state=(pilot?'P-':'T-')+random(),verifier=random(),data=[Date.now(),state,verifier].join('.')
+  const query=new URLSearchParams({client_id:id,redirect_uri:site+base+'callback',response_type:'code',scope:'openid email '+scope,access_type:pilot?'offline':'online',prompt:pilot?'consent select_account':'select_account',login_hint:owner,state,code_challenge:await hash(verifier),code_challenge_method:'S256'})
   return redirect('https://accounts.google.com/o/oauth2/v2/auth?'+query,data+'.'+await stamp(data))
  }
  if(request.method!=='GET')return response('Method not allowed',405)
@@ -86,7 +95,147 @@ export async function onRequest({request,env}){
   const info=await account.json()
   if(info.email_verified!==true||typeof info.email!=='string')return fail('identity')
   if(info.email.trim().toLowerCase()!==owner)return fail('account')
+  if(state.startsWith('P-')){
+   if(!db)return fail('storage')
+   if(!grant.refresh_token)return fail('refresh')
+   stage='setup'
+   await init(db)
+   return await locked(db,async()=>{
+    const previous=await get(db,'calendar')
+    let calendar=previous
+    if(!calendar){
+     if(await get(db,'creating'))return fail('setup')
+     await put(db,'creating','1')
+     const created=await google(grant.access_token,'/calendars','POST',{summary:'Foldwell Pilot',timeZone:zone,description:'Fictional appointment tests only. No client data.'}).catch(async err=>{if([400,401,403,429].includes(err.status))await remove(db,'creating');throw err})
+     if(!created?.id||created.id==='primary')return fail('setup')
+     calendar=created.id
+     await put(db,'calendar',calendar)
+     await remove(db,'creating')
+    }
+    await google(grant.access_token,events(calendar)+'?maxResults=1')
+    const session=random()
+    await put(db,'grant',await seal(secret,grant.refresh_token))
+    await put(db,'session',await hash(session))
+    await put(db,'until',String(Date.now()+3600000))
+    return sessionRedirect('desk',session,true)
+   })
+  }
   const proof=Date.now()+'.verified.'+random()
   return redirect(base+'result',proof+'.'+await stamp(proof))
  }catch{return fail(stage)}
+}
+
+const zone='America/Chicago'
+const dbq=(db,q,...args)=>db.prepare(q).bind(...args)
+const init=db=>db.prepare('CREATE TABLE IF NOT EXISTS fw_calendar (k TEXT PRIMARY KEY, v TEXT NOT NULL)').run()
+const get=async(db,k)=>(await dbq(db,'SELECT v FROM fw_calendar WHERE k=?',k).first())?.v
+const put=(db,k,v)=>dbq(db,'INSERT OR REPLACE INTO fw_calendar(k,v) VALUES(?,?)',k,v).run()
+const remove=(db,k)=>dbq(db,'DELETE FROM fw_calendar WHERE k=?',k).run()
+async function locked(db,fn){
+ const lock=String(Date.now()+90000)
+ const acquired=await dbq(db,"INSERT INTO fw_calendar(k,v) VALUES('lock',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER)<?",lock,Date.now()).run()
+ if(!acquired.meta.changes)return page('Update in progress','Wait a moment and <a href="'+base+'desk">refresh</a>.')
+ try{return await fn()}finally{await dbq(db,"DELETE FROM fw_calendar WHERE k='lock' AND v=?",lock).run()}
+}
+async function vaultKey(secret){
+ const key=await crypto.subtle.importKey('raw',enc.encode(secret),'HKDF',false,['deriveKey'])
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:enc.encode(site),info:enc.encode('calendar-pilot-v1')},key,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+const un64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0))
+async function seal(secret,token){
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ return b64(iv)+'.'+b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await vaultKey(secret),enc.encode(token)))
+}
+async function access(db,secret,id){
+ const [iv,blob]=(await get(db,'grant')).split('.')
+ const token=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv)},await vaultKey(secret),un64(blob)))
+ const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(7500),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:id,client_secret:secret,refresh_token:token,grant_type:'refresh_token'}).toString()})
+ if(!res.ok)throw Error('refresh')
+ const grant=await res.json()
+ if(!grant.access_token)throw Error('missing')
+ return grant.access_token
+}
+async function google(token,path,method='GET',body,etag){
+ const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'}
+ if(etag)headers['If-Match']=etag
+ const r=await fetch('https://www.googleapis.com/calendar/v3'+path,{method,headers,redirect:'manual',signal:AbortSignal.timeout(7500),body:body?JSON.stringify(body):undefined})
+ if(!r.ok)throw Object.assign(Error('Google request failed'),{status:r.status})
+ return r.status===204?null:r.json()
+}
+const events=id=>'/calendars/'+encodeURIComponent(id)+'/events'
+const privateCookie='__Host-foldwell-desk'
+function sessionRedirect(route,session,clear=false){
+ const r=response(null,303,{Location:base+route})
+ r.headers.append('Set-Cookie',privateCookie+'='+session+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(session?3600:0))
+ if(clear)r.headers.append('Set-Cookie',cookie+'=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0')
+ return r
+}
+const label=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+const timeParts=new Intl.DateTimeFormat('en-US',{timeZone:zone,weekday:'short',hour:'numeric',hourCycle:'h23'})
+const minute=60000,hour=60*minute
+function slotList(now){
+ const slots=[]
+ for(let ms=Math.ceil((now+hour)/hour)*hour;ms<now+7*24*hour;ms+=hour){
+  const parts=Object.fromEntries(timeParts.formatToParts(ms).map(p=>[p.type,p.value]))
+  if(!['Sun','Sat'].includes(parts.weekday)&&['09','11','14'].includes(parts.hour))slots.push(ms)
+ }
+ return slots
+}
+const iso=t=>new Date(t).toISOString()
+const marker='fw-pilot-test-1'
+const testEvent=e=>e.extendedProperties?.private?.foldwell===marker&&!e.attendees?.length&&!e.recurringEventId&&!e.recurrence
+const timing=t=>({start:{dateTime:iso(t)},end:{dateTime:iso(t+30*minute)}})
+async function desk(request,env,secret,id){
+ const db=env.CALENDAR_DB
+ const session=request.headers.get('Cookie')?.split(/; */).find(x=>x.startsWith(privateCookie+'='))?.slice(privateCookie.length+1)
+ const login=()=>response(null,303,{Location:base+'pilot'})
+ if(!db||!session||session.length!==43)return login()
+ const post=request.method==='POST'
+ if(post&&(request.headers.get('Origin')!==site||!request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')))return response('Forbidden',403)
+ if(!post&&request.method!=='GET')return response('Method not allowed',405)
+ if(post&&await get(db,'session')!==await hash(session))return login()
+ const form=post?new URLSearchParams(await request.text()):null
+ const handle=async()=>{
+  if(await get(db,'session')!==await hash(session)||!(Number(await get(db,'until'))>Date.now()))return login()
+  const op=form?.get('op')
+  if(op==='disconnect'){
+   await db.batch(['session','until','grant'].map(k=>dbq(db,'DELETE FROM fw_calendar WHERE k=?',k)))
+   return sessionRedirect('pilot','')
+  }
+  const calendar=await get(db,'calendar')
+  if(!calendar||calendar==='primary')throw Error('calendar')
+  const token=await access(db,secret,id),root=events(calendar),now=Date.now()
+  const q=new URLSearchParams({timeMin:iso(now),timeMax:iso(now+8*24*hour),singleEvents:'true',orderBy:'startTime',maxResults:'250'})
+  const list=await google(token,root+'?'+q)
+  if(list.nextPageToken||!Array.isArray(list.items))throw Error('incomplete')
+  const active=list.items.filter(e=>e.status!=='cancelled')
+  const mine=active.filter(testEvent)
+  const free=slotList(now).filter(t=>!active.some(e=>!e.start?.dateTime||!e.end?.dateTime||!(Date.parse(e.start.dateTime)>=t+30*minute||Date.parse(e.end.dateTime)<=t)))
+  const current=mine[0]
+  const conflict=()=>response(null,303,{Location:base+'desk?changed=1'})
+  if(post){
+   const t=Number(form.get('slot'))
+   if(mine.length>1||!['book','move','cancel'].includes(op)||(!free.includes(t)&&op!=='cancel'))return conflict()
+   if(op==='book'){
+    if(current)return conflict()
+    const saved=await google(token,root+'?sendUpdates=none','POST',{...timing(t),summary:'Foldwell • Fictional test visit',visibility:'private',reminders:{useDefault:false,overrides:[]},extendedProperties:{private:{foldwell:marker}}})
+    if(!saved.id||Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
+   }else{
+    if(!current?.etag||!current.id||form.get('revision')!==await hash(current.id+current.etag))return conflict()
+    const path=root+'/'+encodeURIComponent(current.id)+'?sendUpdates=none'
+    if(op==='move'){
+     const saved=await google(token,path,'PATCH',timing(t),current.etag)
+     if(Date.parse(saved.start?.dateTime)!==t)throw Error('not confirmed')
+    }else await google(token,path,'DELETE',null,current.etag)
+   }
+   return response(null,303,{Location:base+'desk'})
+  }
+  const revision=current?await hash(current.id+current.etag):''
+  const formOpen='<form method="post" action="'+base+'desk"><input type="hidden" name="revision" value="'+revision+'">'
+  const available=free.map(t=>'<option value="'+t+'">'+label.format(t)+'</option>').join('')
+  const warning=new URL(request.url).search?'<p>That request was not applied. Check the updated times below.</p>':''
+  const controls=mine.length>1?'Multiple pilot visits found. Check Google Calendar.':(free.length?formOpen+'<label>Available times<br><select style="font:inherit;padding:12px;margin:10px 0" name="slot">'+available+'</select></label><br><button name="op" value="'+(current?'move':'book')+'">'+(current?'Move test visit':'Book test visit')+'</button></form>':'No available test slots.')+(current?'<br>'+formOpen+'<button style="background:#612030" name="op" value="cancel">Cancel test visit</button></form>':'')
+  return page('Pilot schedule',warning+'<b>'+(current?'Test visit · '+label.format(new Date(current.start.dateTime)):'No upcoming test visit')+'</b><br>Central time · 30 minutes · next seven days. This reads only the Foldwell Pilot calendar. Changes here update Google Calendar. No invitations are sent.</p>'+controls+'<hr>'+formOpen+'<button name="op" value="disconnect" style="background:#282831">Disconnect calendar</button></form><p><small>Disconnect removes the saved token and signs you out. The calendar stays in Google. You can also revoke access in your Google account.</small>','',200,'desk')
+ }
+ return post?locked(db,handle):handle()
 }
