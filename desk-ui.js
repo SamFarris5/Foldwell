@@ -47,7 +47,18 @@ async function load(){
  const mrr=sum(accounts,a=>a.status==='active'?a.monthly:0)
  app.innerHTML+='<section class="panel blue"><small>'+(live?'Live billing feed configured':'Billing feed in test mode')+' · Delivery and spending locked</small><strong>'+money(mrr)+' active MRR · '+money(sum(accounts,a=>a.paid/100))+' invoices captured</strong><p>Up to 100 recent subscriptions. Gross paid amounts include tax. Excludes refunds and processing fees.</p></section>'
  const list=document.createElement('details')
- list.innerHTML='<summary>Review queue and held messages ('+tasks.length+')</summary>'+tasks.map(x=>detail(x.kind+' · '+x.sub.slice(-6)+' · '+new Date(x.due*1000).toLocaleString(),x.draft?.body||'Review the account below.')).join('')
+ list.open=true
+ list.innerHTML='<summary>Notifications and draft emails ('+tasks.length+')</summary><p>Delivery is off. Expand a message to review it. Dismiss removes it from this queue.</p>'
+ if(preview){
+  list.insertAdjacentHTML('beforeend','<small>Test clock · '+data.hours+' hours after checkout</small>')
+  for(const hours of [0,24,72,96])button(list,hours===0?'Checkout':'+'+hours+' hours',()=>send('clock',{hours}),hours===data.hours?'primary':'quiet')
+ }
+ for(const x of tasks){
+  const row=document.createElement('details')
+  row.innerHTML='<summary>'+esc(x.audience+' · '+x.draft.subject)+'</summary><p>'+esc(x.status+' · '+x.sub.slice(-6)+' · '+new Date(x.due*1000).toLocaleString())+'</p><pre>'+esc(x.draft.body)+'</pre>'
+  button(row,'Dismiss',()=>send('dismiss',{id:x.id}),'quiet')
+  list.append(row)
+ }
  app.append(list)
  button(app,paused?'Resume setup':'Pause setup',()=>send('pause',{pause:!paused}))
  }
@@ -75,10 +86,17 @@ function card(a){
  if(profile)el.insertAdjacentHTML('beforeend',detail('Business details',Object.entries(profile).map(([k,v])=>k+' — '+v).join('\n')))
  const calls=activity.filter(x=>x.kind==='call')
  el.insertAdjacentHTML('beforeend','<section><b>Recent activity</b><p>'+calls.length+' calls · '+Math.ceil(sum(calls,x=>x.seconds)/60)+' minutes · '+activity.filter(x=>x.kind==='appointment').length+' appointments'+(admin?' · '+money(sum(activity,x=>x.cents)/100)+' tracked costs':'')+'</p></section>')
+ if(preview&&!sandbox&&!activity.length)button(el,'Show fictional call history',()=>send('examples',{}),'quiet')
  if(activity.length){
+ el.insertAdjacentHTML('beforeend','<p>'+calls.filter(x=>x.data.callback).length+' callback requests · '+calls.filter(x=>x.data.missed).length+' missed calls</p>')
+ let mode='all'
+ const controls=document.createElement('div')
+ el.append(controls)
  const filter=document.createElement('input');filter.placeholder='Search calls, callbacks and appointments';el.append(filter)
  const list=document.createElement('div');el.append(list)
- filter.oninput=()=>{list.innerHTML=activity.filter(x=>JSON.stringify(x.data).toLowerCase().includes(filter.value.toLowerCase())).map(x=>detail(x.kind+' · '+new Date(x.at*1000).toLocaleString(),JSON.stringify(x.data,null,2))).join('')}
+ for(const [value,label] of [['all','All activity'],['callback','Callbacks'],['missed','Missed calls'],['appointment','Appointments']])button(controls,label,()=>{mode=value;filter.oninput()},'quiet')
+ filter.oninput=()=>{const visible=activity.filter(x=>mode==='all'||(mode==='appointment'?x.kind==='appointment':x.data[mode]===true)).filter(x=>JSON.stringify(x.data).toLowerCase().includes(filter.value.toLowerCase()))
+ list.innerHTML=visible.map(x=>detail((x.data.caller||x.data.service||x.kind)+' · '+new Date(x.at*1000).toLocaleString(),Object.entries(x.data).filter(([k,v])=>v!==false).map(([k,v])=>k.toUpperCase()+'  '+(v===true?'Yes':v)).join('\n\n'))).join('')||'<p>No matching activity.</p>'}
  filter.oninput()
  }else el.insertAdjacentHTML('beforeend','<p>No activity imported.</p>')
 }

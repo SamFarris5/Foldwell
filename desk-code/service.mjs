@@ -1,4 +1,5 @@
-import {site,owner,plans,check,clean,build,qa,hash,verify,vault,nonce,letter,steps} from './core.mjs'
+import {mailbox} from './notifications.mjs'
+import {site,owner,plans,check,clean,build,qa,hash,verify,vault,nonce,steps} from './core.mjs'
 
 const schema=[
 'CREATE TABLE IF NOT EXISTS fw_accounts(sub TEXT PRIMARY KEY, ident TEXT, customer TEXT, link TEXT, checkout TEXT UNIQUE, status TEXT, stamp INTEGER, profile TEXT, stage TEXT DEFAULT "Awaiting setup", calendar TEXT, created INTEGER, hold INTEGER DEFAULT 0, phone TEXT, version INTEGER DEFAULT 0)',
@@ -34,7 +35,7 @@ async function route({request:r,env:e}){
  const post=r.method==='POST',db=e.CALENDAR_DB,key=e.FRONT_KEY||e.GOOGLE_CLIENT_SECRET?.trim()
  check(url.origin===site,404)
  check(db&&key&&e.GOOGLE_CLIENT_ID,503)
- check((post&&['stripe','submit','logout','review','pause','confirm','disconnect'].includes(action))||(r.method==='GET'&&['login','callback','me','connect'].includes(action)),405)
+ check((post&&['stripe','dismiss','submit','logout','review','pause','confirm','disconnect'].includes(action))||(r.method==='GET'&&['login','callback','me','connect'].includes(action)),405)
  if(post&&action!=='stripe')check(r.headers.get('Origin')===site&&r.headers.get('Content-Type')==='application/json',403)
  const stmt=(sql,...args)=>args.length?db.prepare(sql).bind(...args):db.prepare(sql)
  const get=(...a)=>stmt(...a).first(),run=(...a)=>stmt(...a).run(),all=async(...a)=>(await stmt(...a).all()).results
@@ -175,10 +176,17 @@ async function route({request:r,env:e}){
  if(user.admin||enabled)for(const item of await all('SELECT * FROM fw_activity WHERE sub=? ORDER BY at DESC LIMIT 100',sub))activity.push({kind:item.kind,at:item.at,seconds:item.seconds,cents:item.cents,data:await vault(key,sub+'/activity/'+item.id,item.payload,true)})
  accounts.push({sub,status,stage,hold,version,phone,enabled,profile:v,calendar:!!a.calendar,plan:plan.plan,monthly:plan.monthly,minutes:plan.minutes,activity,...user.admin&&{config,checks:v&&qa(v,config),paid:(await get('SELECT SUM(cents) total FROM fw_events WHERE sub=?',sub)).total||0}})
  }
- const tasks=user.admin?await all("SELECT * FROM fw_queue WHERE state='held' ORDER BY due DESC LIMIT 100"):[]
- return json({admin:user.admin,accounts,steps,paused,live:e.FRONT_LIVE==='yes',tasks:tasks.map(x=>({...x,draft:['welcome','reminder'].includes(x.kind)?letter(x.kind):null}))})
+ const tasks=user.admin?await all("SELECT * FROM fw_queue WHERE state='held' ORDER BY due DESC LIMIT 400"):[]
+ return json({admin:user.admin,accounts,steps,paused,live:e.FRONT_LIVE==='yes',tasks:mailbox(tasks,accounts,t,paused)})
  }
  const input=JSON.parse(await body(64000))
+ if(action==='dismiss'){
+ check(user.admin,403)
+ check(typeof input.id==='string')
+ const changed=await run("UPDATE fw_queue SET state='dismissed' WHERE id=? AND state='held'",input.id)
+ check(changed.meta.changes===1,409)
+ return json({ok:true})
+ }
  if(action==='pause'){
  check(user.admin,403)
  await run("INSERT OR REPLACE INTO fw_flags VALUES('pause',?)",input.pause?1:0)
@@ -194,7 +202,8 @@ async function route({request:r,env:e}){
  check(['Hold','Resume','Request edits','Approve draft'].includes(decision))
  if(decision==='Approve draft')check(!paused&&!a.hold&&a.stage==='Owner review'&&a.status==='active'&&a.profile,409)
  const stage=decision==='Approve draft'?'Customer review':decision==='Request edits'?'Changes requested':a.stage
- const result=await run('UPDATE fw_accounts SET stage=?,hold=?,version=version+1 WHERE sub=? AND version=? AND status=?',stage,decision==='Hold'?1:decision==='Resume'?0:a.hold,sub,input.version,a.status)
+ const [result]=await db.batch([stmt('UPDATE fw_accounts SET stage=?,hold=?,version=version+1 WHERE sub=? AND version=? AND status=?',stage,decision==='Hold'?1:decision==='Resume'?0:a.hold,sub,input.version,a.status),
+ stmt("INSERT OR IGNORE INTO fw_queue(id,sub,kind,due) SELECT ?,sub,stage,? FROM fw_accounts WHERE changes()=1 AND sub=? AND stage IN ('Changes requested','Customer review') AND ? IN ('Request edits','Approve draft')",sub+':review:'+input.version,t,sub,decision)])
  check(result.meta.changes,409)
  return json({ok:true})
  }
@@ -202,7 +211,8 @@ async function route({request:r,env:e}){
  if(action==='disconnect'){await run('UPDATE fw_accounts SET calendar=NULL WHERE sub=?',sub);return json({ok:true})}
  check(!paused&&a.status==='active',409)
  if(action==='confirm'){
- const changed=await run("UPDATE fw_accounts SET stage='Provider testing required',version=version+1 WHERE sub=? AND stage='Customer review' AND version=? AND hold=0 AND status='active'",sub,input.version)
+ const [changed]=await db.batch([stmt("UPDATE fw_accounts SET stage='Provider testing required',version=version+1 WHERE sub=? AND stage='Customer review' AND version=? AND hold=0 AND status='active'",sub,input.version),
+ stmt("INSERT OR IGNORE INTO fw_queue(id,sub,kind,due) SELECT ?,sub,stage,? FROM fw_accounts WHERE changes()=1 AND sub=?",sub+':confirmed:'+input.version,t,sub)])
  check(changed.meta.changes,409)
  return json({ok:true})
  }

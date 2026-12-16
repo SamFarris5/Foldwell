@@ -61,3 +61,9 @@ Sources
 - https://developers.cloudflare.com/d1/platform/pricing/
 - https://developers.cloudflare.com/workers/platform/pricing/
 - https://developers.google.com/workspace/calendar/api/guides/quota
+
+## Notification and activity review pass
+
+Run node checks/notifications.mjs and node checks/journey.mjs. The full-service owner view composes held messages from D1 jobs on demand. Welcome, 24-hour and 72-hour reminders have 24-hour eligibility windows. Completed onboarding suppresses remaining intake reminders. Customer messages pause for account holds, global pause or inactive billing. The owner may dismiss jobs. Alerts cover purchases, intake, draft check failures, billing review and confirmation for provider testing. A creation template exists but requires a future verified provider event. No mail provider, background scheduler or live Retell ingestion is connected. No messages have been sent.
+
+In the browser-only /frontdesk preview use View as owner to step the test clock before submitting. Refresh resets state. Show fictional call history populates two sample transcripts, a missed call and an appointment for search and filtering. The separate Stripe sandbox path has no sample activity or role switch.
